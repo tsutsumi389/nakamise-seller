@@ -10,7 +10,7 @@ import (
 )
 
 const getShop = `-- name: GetShop :one
-SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at FROM shops WHERE id = $1
+SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced FROM shops WHERE id = $1
 `
 
 func (q *Queries) GetShop(ctx context.Context, id string) (Shop, error) {
@@ -36,12 +36,13 @@ func (q *Queries) GetShop(ctx context.Context, id string) (Shop, error) {
 		&i.Revision,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RateAnnounced,
 	)
 	return i, err
 }
 
 const getShopByKey = `-- name: GetShopByKey :one
-SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at FROM shops WHERE owner_subject = $1 AND idempotency_key = $2
+SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced FROM shops WHERE owner_subject = $1 AND idempotency_key = $2
 `
 
 type GetShopByKeyParams struct {
@@ -72,6 +73,7 @@ func (q *Queries) GetShopByKey(ctx context.Context, arg GetShopByKeyParams) (Sho
 		&i.Revision,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RateAnnounced,
 	)
 	return i, err
 }
@@ -117,7 +119,7 @@ func (q *Queries) InsertShop(ctx context.Context, arg InsertShopParams) (int64, 
 }
 
 const listShops = `-- name: ListShops :many
-SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at FROM shops
+SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced FROM shops
 WHERE ($1::text = '' OR status = $1) AND id > $2
 ORDER BY id LIMIT $3
 `
@@ -157,6 +159,7 @@ func (q *Queries) ListShops(ctx context.Context, arg ListShopsParams) ([]Shop, e
 			&i.Revision,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RateAnnounced,
 		); err != nil {
 			return nil, err
 		}
@@ -169,7 +172,7 @@ func (q *Queries) ListShops(ctx context.Context, arg ListShopsParams) ([]Shop, e
 }
 
 const listShopsByOwner = `-- name: ListShopsByOwner :many
-SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at FROM shops WHERE owner_subject = $1 ORDER BY id
+SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced FROM shops WHERE owner_subject = $1 ORDER BY id
 `
 
 func (q *Queries) ListShopsByOwner(ctx context.Context, ownerSubject string) ([]Shop, error) {
@@ -201,6 +204,7 @@ func (q *Queries) ListShopsByOwner(ctx context.Context, ownerSubject string) ([]
 			&i.Revision,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RateAnnounced,
 		); err != nil {
 			return nil, err
 		}
@@ -213,7 +217,7 @@ func (q *Queries) ListShopsByOwner(ctx context.Context, ownerSubject string) ([]
 }
 
 const lockShop = `-- name: LockShop :one
-SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at FROM shops WHERE id = $1 FOR UPDATE
+SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced FROM shops WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockShop(ctx context.Context, id string) (Shop, error) {
@@ -239,8 +243,63 @@ func (q *Queries) LockShop(ctx context.Context, id string) (Shop, error) {
 		&i.Revision,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RateAnnounced,
 	)
 	return i, err
+}
+
+const lockUnannouncedShops = `-- name: LockUnannouncedShops :many
+SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced FROM shops WHERE NOT rate_announced AND status IN ('active', 'suspended', 'closed') ORDER BY id FOR UPDATE
+`
+
+func (q *Queries) LockUnannouncedShops(ctx context.Context) ([]Shop, error) {
+	rows, err := q.db.Query(ctx, lockUnannouncedShops)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Shop
+	for rows.Next() {
+		var i Shop
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerSubject,
+			&i.IdempotencyKey,
+			&i.Status,
+			&i.StatusReason,
+			&i.SuspendedByStaff,
+			&i.CommissionRateBps,
+			&i.Name,
+			&i.Description,
+			&i.LegalName,
+			&i.Address,
+			&i.Phone,
+			&i.Email,
+			&i.InvoiceNumber,
+			&i.FlatFeeYen,
+			&i.FreeThresholdYen,
+			&i.Revision,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.RateAnnounced,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markRateAnnounced = `-- name: MarkRateAnnounced :exec
+UPDATE shops SET rate_announced = true WHERE id = $1
+`
+
+func (q *Queries) MarkRateAnnounced(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, markRateAnnounced, id)
+	return err
 }
 
 const updateShop = `-- name: UpdateShop :one
@@ -249,7 +308,7 @@ UPDATE shops SET
     name = $6, description = $7, legal_name = $8, address = $9, phone = $10, email = $11, invoice_number = $12,
     flat_fee_yen = $13, free_threshold_yen = $14, revision = revision + 1, updated_at = now()
 WHERE id = $1
-RETURNING id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at
+RETURNING id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced
 `
 
 type UpdateShopParams struct {
@@ -307,6 +366,7 @@ func (q *Queries) UpdateShop(ctx context.Context, arg UpdateShopParams) (Shop, e
 		&i.Revision,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RateAnnounced,
 	)
 	return i, err
 }

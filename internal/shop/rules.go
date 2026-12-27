@@ -69,13 +69,31 @@ func setProfile(s *store.Shop, p *sellerv1.ShopProfile) {
 }
 
 func approve(s *store.Shop, rateBps int32) error {
-	if rateBps < 0 || rateBps > 10000 {
-		return invalid("手数料率は0から10000です")
+	if err := validateRate(rateBps); err != nil {
+		return err
 	}
 	if s.Status != statusApplied {
 		return rejected("審査中の店舗だけを承認できます")
 	}
 	s.Status, s.CommissionRateBps = statusActive, rateBps
+	return nil
+}
+
+func setRate(s *store.Shop, rateBps int32) error {
+	if err := validateRate(rateBps); err != nil {
+		return err
+	}
+	if s.Status != statusActive && s.Status != statusSuspended {
+		return rejected("営業中か休止中の店舗だけ、手数料率を変えられます")
+	}
+	s.CommissionRateBps = rateBps
+	return nil
+}
+
+func validateRate(rateBps int32) error {
+	if rateBps < 0 || rateBps > 10000 {
+		return invalid("手数料率は0から10000です")
+	}
 	return nil
 }
 

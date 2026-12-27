@@ -10,10 +10,12 @@ import (
 	"github.com/tsutsumi389/nakamise-contracts/gen/go/nakamise/seller/v1/sellerv1connect"
 	"github.com/tsutsumi389/nakamise-service-kit/app"
 	"github.com/tsutsumi389/nakamise-service-kit/authn"
+	"github.com/tsutsumi389/nakamise-service-kit/event"
 	"github.com/tsutsumi389/nakamise-service-kit/testkit"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/tsutsumi389/nakamise-seller/db"
+	"github.com/tsutsumi389/nakamise-seller/internal/shop"
 )
 
 type env struct {
@@ -122,7 +124,7 @@ func TestApplyAndApprove(t *testing.T) {
 	if res, err := public(); err != nil || !res.Msg.GetShop().GetAcceptingOrders() || res.Msg.GetShop().GetProfile().GetName() != "うつわ屋" {
 		t.Fatalf("got %v %v", res, err)
 	}
-	if got := e.events(); got != "ShopApproved" {
+	if got := e.events(); got != "ShopApproved,CommissionRateSet" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -169,7 +171,7 @@ func TestSuspendResumeClose(t *testing.T) {
 	_, err := owner.CloseShop(ctx, connect.NewRequest(&sellerv1.CloseShopRequest{ShopId: id}))
 	ok(err)
 	wantCode(t, "退店後の再開", resume(staff), connect.CodeFailedPrecondition)
-	if got, want := e.events(), "ShopApproved,ShopSuspended,ShopResumed,ShopSuspended,ShopResumed,ShopClosed"; got != want {
+	if got, want := e.events(), "ShopApproved,CommissionRateSet,ShopSuspended,ShopResumed,ShopSuspended,ShopResumed,ShopClosed"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
@@ -237,5 +239,39 @@ func TestListShops(t *testing.T) {
 	}
 	if seen != 3 {
 		t.Fatalf("got %d件", seen)
+	}
+}
+
+func TestCommissionRate(t *testing.T) {
+	e := start(t)
+	ctx := t.Context()
+	id := e.approved()
+	set := func(c sellerv1connect.SellerServiceClient, bps int32) error {
+		_, err := c.SetCommissionRate(ctx, connect.NewRequest(&sellerv1.SetCommissionRateRequest{ShopId: id, CommissionRateBps: bps}))
+		return err
+	}
+	wantCode(t, "店舗が変える", set(e.owner(id), 0), connect.CodePermissionDenied)
+	wantCode(t, "範囲の外", set(e.reviewer(), 10001), connect.CodeInvalidArgument)
+	for range 2 { // 同じ率にしても、イベントは増えない
+		if err := set(e.reviewer(), 800); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := e.events(); got != "ShopApproved,CommissionRateSet,CommissionRateSet" {
+		t.Fatalf("got %q", got)
+	}
+
+	// 率を知らせていない店舗は、起動のときに1回だけ知らせる。
+	if _, err := e.app.DB.Exec(ctx, `UPDATE shops SET rate_announced = false`); err != nil {
+		t.Fatal(err)
+	}
+	h := &shop.Handler{DB: e.app.DB, Outbox: event.NewOutbox("seller")}
+	for range 2 {
+		if err := h.AnnounceRates(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := e.events(); got != "ShopApproved,CommissionRateSet,CommissionRateSet,CommissionRateSet" {
+		t.Fatalf("got %q", got)
 	}
 }

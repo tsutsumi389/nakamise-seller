@@ -28,4 +28,5 @@ type Shop struct {
 	Revision          int64
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	RateAnnounced     bool
 }

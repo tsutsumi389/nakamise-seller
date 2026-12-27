@@ -29,3 +29,9 @@ UPDATE shops SET
     flat_fee_yen = $13, free_threshold_yen = $14, revision = revision + 1, updated_at = now()
 WHERE id = $1
 RETURNING *;
+
+-- name: MarkRateAnnounced :exec
+UPDATE shops SET rate_announced = true WHERE id = $1;
+
+-- name: LockUnannouncedShops :many
+SELECT * FROM shops WHERE NOT rate_announced AND status IN ('active', 'suspended', 'closed') ORDER BY id FOR UPDATE;

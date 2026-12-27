@@ -23,5 +23,6 @@ func setup(a *app.App) error {
 	a.Server.Handle(func(opts ...connect.HandlerOption) (string, http.Handler) {
 		return sellerv1connect.NewSellerServiceHandler(h, opts...)
 	})
+	a.Go(h.AnnounceRates)
 	return nil
 }

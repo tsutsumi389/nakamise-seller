@@ -238,6 +238,19 @@ func (h *Handler) RejectShop(ctx context.Context, req *connect.Request[sellerv1.
 	return connect.NewResponse(&sellerv1.RejectShopResponse{Shop: toProto(s)}), nil
 }
 
+func (h *Handler) SetCommissionRate(ctx context.Context, req *connect.Request[sellerv1.SetCommissionRateRequest]) (*connect.Response[sellerv1.SetCommissionRateResponse], error) {
+	if err := authn.RequireStaffRole(ctx, roleShopReviewer, roleAdmin); err != nil {
+		return nil, err
+	}
+	s, err := h.update(ctx, req.Msg.GetShopId(), "shop.set_commission_rate", func(s *store.Shop) error {
+		return setRate(s, req.Msg.GetCommissionRateBps())
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&sellerv1.SetCommissionRateResponse{Shop: toProto(s)}), nil
+}
+
 // shopOrReviewer は、店舗の関係者か、審査の役割を持つ運営だけを通す。
 func shopOrReviewer(ctx context.Context, shopID string) (byStaff bool, err error) {
 	if p, _ := authn.FromContext(ctx); p.Kind == authn.KindStaff {
@@ -279,7 +292,7 @@ func (h *Handler) update(ctx context.Context, id, action string, change func(*st
 			}
 			return err
 		}
-		before := s.Status
+		before, rateBefore := s.Status, s.CommissionRateBps
 		if err := change(&s); err != nil {
 			return err
 		}
@@ -297,6 +310,11 @@ func (h *Handler) update(ctx context.Context, id, action string, change func(*st
 				return err
 			}
 		}
+		if (before == statusApplied && s.Status == statusActive) || rateBefore != s.CommissionRateBps {
+			if err := h.announceRate(ctx, tx, s, time.Now()); err != nil {
+				return err
+			}
+		}
 		// 氏名や連絡先は記録に残さない。
 		return audit.Record(ctx, tx, audit.Entry{ShopID: s.ID, Action: action, Target: s.ID, Detail: map[string]any{
 			"status_before": before, "status_after": s.Status, "reason": s.StatusReason,
@@ -304,6 +322,34 @@ func (h *Handler) update(ctx context.Context, id, action string, change func(*st
 		}})
 	})
 	return s, err
+}
+
+func (h *Handler) announceRate(ctx context.Context, tx pgx.Tx, s store.Shop, effective time.Time) error {
+	if err := store.New(tx).MarkRateAnnounced(ctx, s.ID); err != nil {
+		return err
+	}
+	return h.Outbox.Add(ctx, tx, s.ID, time.Now(), &sellerv1.CommissionRateSet{CommissionRateBps: s.CommissionRateBps, EffectiveAt: timestamppb.New(effective)})
+}
+
+// AnnounceRates は、手数料率のイベントができる前に承認した店舗の率を知らせる。起動のときに1回動かす。
+func (h *Handler) AnnounceRates(ctx context.Context) error {
+	err := postgres.InTx(ctx, h.DB, func(tx pgx.Tx) error {
+		rows, err := store.New(tx).LockUnannouncedShops(ctx)
+		if err != nil {
+			return err
+		}
+		for _, s := range rows {
+			// それまで率を変える手段はなかったので、最初から同じ率だった。
+			if err := h.announceRate(ctx, tx, s, s.CreatedAt); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if ctx.Err() != nil { // 終了の途中。次の起動で知らせる
+		return nil
+	}
+	return err
 }
 
 // statusEvent は、状態の変化に合うイベントを返す。知らせる必要がなければ nil を返す。
