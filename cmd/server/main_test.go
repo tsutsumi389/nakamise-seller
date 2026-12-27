@@ -203,6 +203,23 @@ func TestShippingRuleAndOtherShop(t *testing.T) {
 	wantCode(t, "他店舗の退店", err, connect.CodePermissionDenied)
 }
 
+// 名前が変わったときだけ、ほかのサービスに知らせる。
+func TestRename(t *testing.T) {
+	e := start(t)
+	id := e.approved()
+	before := e.events()
+	for _, name := range []string{"新しい名前", "新しい名前"} {
+		p := profile()
+		p.Name = name
+		if _, err := e.owner(id).UpdateShopProfile(t.Context(), connect.NewRequest(&sellerv1.UpdateShopProfileRequest{ShopId: id, Profile: p})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := e.events(); got != before+",ShopRenamed" {
+		t.Fatalf("got %s", got)
+	}
+}
+
 func TestProfileValidation(t *testing.T) {
 	e := start(t)
 	for name, change := range map[string]func(*sellerv1.ShopProfile){

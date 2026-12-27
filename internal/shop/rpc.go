@@ -292,7 +292,7 @@ func (h *Handler) update(ctx context.Context, id, action string, change func(*st
 			}
 			return err
 		}
-		before, rateBefore := s.Status, s.CommissionRateBps
+		before, rateBefore, nameBefore := s.Status, s.CommissionRateBps, s.Name
 		if err := change(&s); err != nil {
 			return err
 		}
@@ -307,6 +307,11 @@ func (h *Handler) update(ctx context.Context, id, action string, change func(*st
 		}
 		if e := statusEvent(before, s); e != nil {
 			if err := h.Outbox.Add(ctx, tx, s.ID, time.Now(), e); err != nil {
+				return err
+			}
+		}
+		if s.Name != nameBefore && before != statusApplied {
+			if err := h.Outbox.Add(ctx, tx, s.ID, time.Now(), &sellerv1.ShopRenamed{Revision: s.Revision, Name: s.Name}); err != nil {
 				return err
 			}
 		}
