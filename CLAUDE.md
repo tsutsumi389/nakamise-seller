@@ -17,7 +17,7 @@ go test -race -run TestApplyAndApprove ./cmd/server  # 1つだけ試す
 
 ## コードの場所
 
-- `internal/shop`: APIの受付（`rpc.go`）と業務の決まり（`rules.go`）。
+- `internal/shop`: APIの受付（`rpc.go`）と業務の決まり（`rules.go`）。送料と、発送の期限は `shipping.go`。
 - `internal/store`: sqlc が作るDBの読み書き。
 - `cmd/server/main.go`: 組み立て。
 

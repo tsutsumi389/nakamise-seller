@@ -29,4 +29,8 @@ type Shop struct {
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 	RateAnnounced     bool
+	LeadDays          int32
+	ClosedWeekdays    []int32
+	ClosedPeriods     []byte
+	RegionalFees      []byte
 }

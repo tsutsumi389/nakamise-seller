@@ -149,14 +149,3 @@ func validateReason(reason string) error {
 	}
 	return nil
 }
-
-func setShipping(s *store.Shop, r *sellerv1.ShippingRule) error {
-	if f := r.GetFlatFeeYen(); f < 0 || f > maxFeeYen {
-		return invalid("送料が正しくありません")
-	}
-	if f := r.GetFreeThresholdYen(); f < 0 || f > maxFeeYen {
-		return invalid("送料無料になる額が正しくありません")
-	}
-	s.FlatFeeYen, s.FreeThresholdYen = r.GetFlatFeeYen(), r.GetFreeThresholdYen()
-	return nil
-}
