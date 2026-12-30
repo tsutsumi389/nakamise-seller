@@ -26,7 +26,8 @@ ORDER BY id LIMIT sqlc.arg(max_rows);
 UPDATE shops SET
     status = $2, status_reason = $3, suspended_by_staff = $4, commission_rate_bps = $5,
     name = $6, description = $7, legal_name = $8, address = $9, phone = $10, email = $11, invoice_number = $12,
-    flat_fee_yen = $13, free_threshold_yen = $14, revision = revision + 1, updated_at = now()
+    flat_fee_yen = $13, free_threshold_yen = $14,
+    lead_days = $15, closed_weekdays = $16, closed_periods = $17, regional_fees = $18, revision = revision + 1, updated_at = now()
 WHERE id = $1
 RETURNING *;
 

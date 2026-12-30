@@ -10,7 +10,7 @@ import (
 )
 
 const getShop = `-- name: GetShop :one
-SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced FROM shops WHERE id = $1
+SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced, lead_days, closed_weekdays, closed_periods, regional_fees FROM shops WHERE id = $1
 `
 
 func (q *Queries) GetShop(ctx context.Context, id string) (Shop, error) {
@@ -37,12 +37,16 @@ func (q *Queries) GetShop(ctx context.Context, id string) (Shop, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RateAnnounced,
+		&i.LeadDays,
+		&i.ClosedWeekdays,
+		&i.ClosedPeriods,
+		&i.RegionalFees,
 	)
 	return i, err
 }
 
 const getShopByKey = `-- name: GetShopByKey :one
-SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced FROM shops WHERE owner_subject = $1 AND idempotency_key = $2
+SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced, lead_days, closed_weekdays, closed_periods, regional_fees FROM shops WHERE owner_subject = $1 AND idempotency_key = $2
 `
 
 type GetShopByKeyParams struct {
@@ -74,6 +78,10 @@ func (q *Queries) GetShopByKey(ctx context.Context, arg GetShopByKeyParams) (Sho
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RateAnnounced,
+		&i.LeadDays,
+		&i.ClosedWeekdays,
+		&i.ClosedPeriods,
+		&i.RegionalFees,
 	)
 	return i, err
 }
@@ -119,7 +127,7 @@ func (q *Queries) InsertShop(ctx context.Context, arg InsertShopParams) (int64, 
 }
 
 const listShops = `-- name: ListShops :many
-SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced FROM shops
+SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced, lead_days, closed_weekdays, closed_periods, regional_fees FROM shops
 WHERE ($1::text = '' OR status = $1) AND id > $2
 ORDER BY id LIMIT $3
 `
@@ -160,6 +168,10 @@ func (q *Queries) ListShops(ctx context.Context, arg ListShopsParams) ([]Shop, e
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.RateAnnounced,
+			&i.LeadDays,
+			&i.ClosedWeekdays,
+			&i.ClosedPeriods,
+			&i.RegionalFees,
 		); err != nil {
 			return nil, err
 		}
@@ -172,7 +184,7 @@ func (q *Queries) ListShops(ctx context.Context, arg ListShopsParams) ([]Shop, e
 }
 
 const listShopsByOwner = `-- name: ListShopsByOwner :many
-SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced FROM shops WHERE owner_subject = $1 ORDER BY id
+SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced, lead_days, closed_weekdays, closed_periods, regional_fees FROM shops WHERE owner_subject = $1 ORDER BY id
 `
 
 func (q *Queries) ListShopsByOwner(ctx context.Context, ownerSubject string) ([]Shop, error) {
@@ -205,6 +217,10 @@ func (q *Queries) ListShopsByOwner(ctx context.Context, ownerSubject string) ([]
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.RateAnnounced,
+			&i.LeadDays,
+			&i.ClosedWeekdays,
+			&i.ClosedPeriods,
+			&i.RegionalFees,
 		); err != nil {
 			return nil, err
 		}
@@ -217,7 +233,7 @@ func (q *Queries) ListShopsByOwner(ctx context.Context, ownerSubject string) ([]
 }
 
 const lockShop = `-- name: LockShop :one
-SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced FROM shops WHERE id = $1 FOR UPDATE
+SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced, lead_days, closed_weekdays, closed_periods, regional_fees FROM shops WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockShop(ctx context.Context, id string) (Shop, error) {
@@ -244,12 +260,16 @@ func (q *Queries) LockShop(ctx context.Context, id string) (Shop, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RateAnnounced,
+		&i.LeadDays,
+		&i.ClosedWeekdays,
+		&i.ClosedPeriods,
+		&i.RegionalFees,
 	)
 	return i, err
 }
 
 const lockUnannouncedShops = `-- name: LockUnannouncedShops :many
-SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced FROM shops WHERE NOT rate_announced AND status IN ('active', 'suspended', 'closed') ORDER BY id FOR UPDATE
+SELECT id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced, lead_days, closed_weekdays, closed_periods, regional_fees FROM shops WHERE NOT rate_announced AND status IN ('active', 'suspended', 'closed') ORDER BY id FOR UPDATE
 `
 
 func (q *Queries) LockUnannouncedShops(ctx context.Context) ([]Shop, error) {
@@ -282,6 +302,10 @@ func (q *Queries) LockUnannouncedShops(ctx context.Context) ([]Shop, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.RateAnnounced,
+			&i.LeadDays,
+			&i.ClosedWeekdays,
+			&i.ClosedPeriods,
+			&i.RegionalFees,
 		); err != nil {
 			return nil, err
 		}
@@ -306,9 +330,10 @@ const updateShop = `-- name: UpdateShop :one
 UPDATE shops SET
     status = $2, status_reason = $3, suspended_by_staff = $4, commission_rate_bps = $5,
     name = $6, description = $7, legal_name = $8, address = $9, phone = $10, email = $11, invoice_number = $12,
-    flat_fee_yen = $13, free_threshold_yen = $14, revision = revision + 1, updated_at = now()
+    flat_fee_yen = $13, free_threshold_yen = $14,
+    lead_days = $15, closed_weekdays = $16, closed_periods = $17, regional_fees = $18, revision = revision + 1, updated_at = now()
 WHERE id = $1
-RETURNING id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced
+RETURNING id, owner_subject, idempotency_key, status, status_reason, suspended_by_staff, commission_rate_bps, name, description, legal_name, address, phone, email, invoice_number, flat_fee_yen, free_threshold_yen, revision, created_at, updated_at, rate_announced, lead_days, closed_weekdays, closed_periods, regional_fees
 `
 
 type UpdateShopParams struct {
@@ -326,6 +351,10 @@ type UpdateShopParams struct {
 	InvoiceNumber     string
 	FlatFeeYen        int64
 	FreeThresholdYen  int64
+	LeadDays          int32
+	ClosedWeekdays    []int32
+	ClosedPeriods     []byte
+	RegionalFees      []byte
 }
 
 func (q *Queries) UpdateShop(ctx context.Context, arg UpdateShopParams) (Shop, error) {
@@ -344,6 +373,10 @@ func (q *Queries) UpdateShop(ctx context.Context, arg UpdateShopParams) (Shop, e
 		arg.InvoiceNumber,
 		arg.FlatFeeYen,
 		arg.FreeThresholdYen,
+		arg.LeadDays,
+		arg.ClosedWeekdays,
+		arg.ClosedPeriods,
+		arg.RegionalFees,
 	)
 	var i Shop
 	err := row.Scan(
@@ -367,6 +400,10 @@ func (q *Queries) UpdateShop(ctx context.Context, arg UpdateShopParams) (Shop, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RateAnnounced,
+		&i.LeadDays,
+		&i.ClosedWeekdays,
+		&i.ClosedPeriods,
+		&i.RegionalFees,
 	)
 	return i, err
 }

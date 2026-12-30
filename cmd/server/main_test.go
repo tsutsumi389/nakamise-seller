@@ -203,6 +203,65 @@ func TestShippingRuleAndOtherShop(t *testing.T) {
 	wantCode(t, "他店舗の退店", err, connect.CodePermissionDenied)
 }
 
+// 地域ごとの送料と、発送までの日数を決めると、お客さまに見せる情報に入る。
+func TestRegionalFeesAndSchedule(t *testing.T) {
+	e := start(t)
+	ctx, id := t.Context(), e.approved()
+	owner := e.owner(id)
+	public := func() *sellerv1.PublicShop {
+		t.Helper()
+		r, err := e.as(authn.Principal{Subject: "g", Kind: authn.KindGuest}).GetPublicShop(ctx, connect.NewRequest(&sellerv1.GetPublicShopRequest{ShopId: id}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Msg.GetShop()
+	}
+	if got := public(); got.GetShipBy() != "" || got.GetShippingSchedule().GetLeadDays() != 0 {
+		t.Fatalf("決める前: got %v", got)
+	}
+
+	fees := func(list ...*sellerv1.RegionalFee) error {
+		_, err := owner.SetShippingRule(ctx, connect.NewRequest(&sellerv1.SetShippingRuleRequest{ShopId: id, ShippingRule: &sellerv1.ShippingRule{FlatFeeYen: 800, RegionalFees: list}}))
+		return err
+	}
+	hokkaido := &sellerv1.RegionalFee{Prefecture: "北海道", FeeYen: 1500}
+	wantCode(t, "知らない都道府県", fees(&sellerv1.RegionalFee{Prefecture: "北海", FeeYen: 1}), connect.CodeInvalidArgument)
+	wantCode(t, "同じ都道府県", fees(hokkaido, hokkaido), connect.CodeInvalidArgument)
+	wantCode(t, "負の送料", fees(&sellerv1.RegionalFee{Prefecture: "沖縄県", FeeYen: -1}), connect.CodeInvalidArgument)
+	if err := fees(hokkaido); err != nil {
+		t.Fatal(err)
+	}
+
+	schedule := func(c sellerv1connect.SellerServiceClient, s *sellerv1.ShippingSchedule) error {
+		_, err := c.SetShippingSchedule(ctx, connect.NewRequest(&sellerv1.SetShippingScheduleRequest{ShopId: id, ShippingSchedule: s}))
+		return err
+	}
+	period := func(first, last string) *sellerv1.ShippingSchedule {
+		return &sellerv1.ShippingSchedule{LeadDays: 1, ClosedPeriods: []*sellerv1.ClosedPeriod{{FirstDate: first, LastDate: last}}}
+	}
+	for what, s := range map[string]*sellerv1.ShippingSchedule{
+		"長すぎる日数": {LeadDays: 91},
+		"知らない曜日": {ClosedWeekdays: []int32{7}},
+		"すべての曜日": {ClosedWeekdays: []int32{0, 1, 2, 3, 4, 5, 6}},
+		"逆の期間":   period("2027-01-03", "2027-01-01"),
+		"ない日付":   period("2027-02-30", "2027-03-01"),
+		"長すぎる期間": period("2027-01-01", "2028-06-01"),
+	} {
+		wantCode(t, what, schedule(owner, s), connect.CodeInvalidArgument)
+	}
+	wantCode(t, "運営による変更", schedule(e.reviewer(), period("2027-01-01", "2027-01-03")), connect.CodePermissionDenied)
+	s := period("2027-01-01", "2027-01-03")
+	s.ClosedWeekdays = []int32{6, 0, 6}
+	if err := schedule(owner, s); err != nil {
+		t.Fatal(err)
+	}
+	got := public()
+	if got.GetShipBy() == "" || len(got.GetShippingSchedule().GetClosedWeekdays()) != 2 || got.GetShippingSchedule().GetClosedPeriods()[0].GetLastDate() != "2027-01-03" ||
+		got.GetShippingRule().GetRegionalFees()[0].GetFeeYen() != 1500 {
+		t.Fatalf("got %v", got)
+	}
+}
+
 // 名前が変わったときだけ、ほかのサービスに知らせる。
 func TestRename(t *testing.T) {
 	e := start(t)

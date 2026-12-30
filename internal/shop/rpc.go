@@ -2,6 +2,7 @@ package shop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 	"uuid"
@@ -106,6 +107,7 @@ func (h *Handler) GetPublicShop(ctx context.Context, req *connect.Request[seller
 	full := toProto(s)
 	return connect.NewResponse(&sellerv1.GetPublicShopResponse{Shop: &sellerv1.PublicShop{
 		Id: s.ID, AcceptingOrders: s.Status == statusActive, Profile: full.GetProfile(), ShippingRule: full.GetShippingRule(),
+		ShippingSchedule: full.GetShippingSchedule(), ShipBy: shipBy(full.GetShippingSchedule(), time.Now()),
 	}}), nil
 }
 
@@ -175,6 +177,22 @@ func (h *Handler) SetShippingRule(ctx context.Context, req *connect.Request[sell
 		return nil, err
 	}
 	return connect.NewResponse(&sellerv1.SetShippingRuleResponse{Shop: toProto(s)}), nil
+}
+
+func (h *Handler) SetShippingSchedule(ctx context.Context, req *connect.Request[sellerv1.SetShippingScheduleRequest]) (*connect.Response[sellerv1.SetShippingScheduleResponse], error) {
+	if err := authn.RequireSeller(ctx, req.Msg.GetShopId()); err != nil {
+		return nil, err
+	}
+	s, err := h.update(ctx, req.Msg.GetShopId(), "shop.set_shipping_schedule", func(s *store.Shop) error {
+		if err := requireOpen(s); err != nil {
+			return err
+		}
+		return setSchedule(s, req.Msg.GetShippingSchedule())
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&sellerv1.SetShippingScheduleResponse{Shop: toProto(s)}), nil
 }
 
 func (h *Handler) SuspendShop(ctx context.Context, req *connect.Request[sellerv1.SuspendShopRequest]) (*connect.Response[sellerv1.SuspendShopResponse], error) {
@@ -300,7 +318,8 @@ func (h *Handler) update(ctx context.Context, id, action string, change func(*st
 			ID: s.ID, Status: s.Status, StatusReason: s.StatusReason, SuspendedByStaff: s.SuspendedByStaff,
 			CommissionRateBps: s.CommissionRateBps, Name: s.Name, Description: s.Description, LegalName: s.LegalName,
 			Address: s.Address, Phone: s.Phone, Email: s.Email, InvoiceNumber: s.InvoiceNumber,
-			FlatFeeYen: s.FlatFeeYen, FreeThresholdYen: s.FreeThresholdYen,
+			FlatFeeYen: s.FlatFeeYen, FreeThresholdYen: s.FreeThresholdYen, RegionalFees: s.RegionalFees,
+			LeadDays: s.LeadDays, ClosedWeekdays: s.ClosedWeekdays, ClosedPeriods: s.ClosedPeriods,
 		})
 		if err != nil {
 			return err
@@ -324,6 +343,7 @@ func (h *Handler) update(ctx context.Context, id, action string, change func(*st
 		return audit.Record(ctx, tx, audit.Entry{ShopID: s.ID, Action: action, Target: s.ID, Detail: map[string]any{
 			"status_before": before, "status_after": s.Status, "reason": s.StatusReason,
 			"commission_rate_bps": s.CommissionRateBps, "flat_fee_yen": s.FlatFeeYen, "free_threshold_yen": s.FreeThresholdYen,
+			"regional_fees": json.RawMessage(s.RegionalFees), "lead_days": s.LeadDays, "closed_weekdays": s.ClosedWeekdays, "closed_periods": json.RawMessage(s.ClosedPeriods),
 		}})
 	})
 	return s, err
@@ -397,8 +417,7 @@ func toProto(s store.Shop) *sellerv1.Shop {
 			Name: s.Name, Description: s.Description, LegalName: s.LegalName, Address: s.Address,
 			Phone: s.Phone, Email: s.Email, InvoiceRegistrationNumber: s.InvoiceNumber,
 		},
-		ShippingRule: &sellerv1.ShippingRule{FlatFeeYen: s.FlatFeeYen, FreeThresholdYen: s.FreeThresholdYen},
-		CreatedAt:    timestamppb.New(s.CreatedAt),
+		ShippingRule: ruleOf(s), ShippingSchedule: scheduleOf(s), CreatedAt: timestamppb.New(s.CreatedAt),
 	}
 }
 
