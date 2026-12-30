@@ -91,8 +91,7 @@ func (h *Handler) GetShop(ctx context.Context, req *connect.Request[sellerv1.Get
 		if err := authn.RequireService(ctx, "notification", "accounting"); err != nil {
 			return nil, err
 		}
-	}
-	if err := authn.RequireShop(ctx, req.Msg.GetShopId()); err != nil {
+	} else if err := authn.RequireShop(ctx, req.Msg.GetShopId()); err != nil {
 		return nil, err
 	}
 	s, err := h.get(ctx, req.Msg.GetShopId())
