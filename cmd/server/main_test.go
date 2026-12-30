@@ -187,7 +187,7 @@ func TestShippingRuleAndOtherShop(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCode(t, "負の送料", set(e.owner(id), -1), connect.CodeInvalidArgument)
-	got, err := e.as(authn.Principal{Subject: "order", Kind: authn.KindService}).GetShop(ctx, connect.NewRequest(&sellerv1.GetShopRequest{ShopId: id}))
+	got, err := e.as(authn.Principal{Subject: "notification", Kind: authn.KindService}).GetShop(ctx, connect.NewRequest(&sellerv1.GetShopRequest{ShopId: id}))
 	if err != nil || got.Msg.GetShop().GetShippingRule().GetFlatFeeYen() != 600 {
 		t.Fatalf("got %v %v", got, err)
 	}
@@ -197,6 +197,8 @@ func TestShippingRuleAndOtherShop(t *testing.T) {
 	wantCode(t, "運営による送料の変更", set(e.reviewer(), 0), connect.CodePermissionDenied)
 	_, err = other.GetShop(ctx, connect.NewRequest(&sellerv1.GetShopRequest{ShopId: id}))
 	wantCode(t, "他店舗の契約", err, connect.CodePermissionDenied)
+	_, err = e.as(authn.Principal{Subject: "search", Kind: authn.KindService}).GetShop(ctx, connect.NewRequest(&sellerv1.GetShopRequest{ShopId: id}))
+	wantCode(t, "使わないサービス", err, connect.CodePermissionDenied)
 	_, err = other.UpdateShopProfile(ctx, connect.NewRequest(&sellerv1.UpdateShopProfileRequest{ShopId: id, Profile: profile()}))
 	wantCode(t, "他店舗の情報", err, connect.CodePermissionDenied)
 	_, err = other.CloseShop(ctx, connect.NewRequest(&sellerv1.CloseShopRequest{ShopId: id}))

@@ -86,6 +86,12 @@ func (h *Handler) ListMyShops(ctx context.Context, _ *connect.Request[sellerv1.L
 }
 
 func (h *Handler) GetShop(ctx context.Context, req *connect.Request[sellerv1.GetShopRequest]) (*connect.Response[sellerv1.GetShopResponse], error) {
+	// 店舗の連絡先を含むので、他のサービスは、知らせを送るものと請求書を出すものだけに絞る。
+	if authn.RequireKind(ctx, authn.KindService) == nil {
+		if err := authn.RequireService(ctx, "notification", "accounting"); err != nil {
+			return nil, err
+		}
+	}
 	if err := authn.RequireShop(ctx, req.Msg.GetShopId()); err != nil {
 		return nil, err
 	}
