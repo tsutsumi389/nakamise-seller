@@ -33,4 +33,5 @@ type Shop struct {
 	ClosedWeekdays    []int32
 	ClosedPeriods     []byte
 	RegionalFees      []byte
+	Design            []byte
 }
