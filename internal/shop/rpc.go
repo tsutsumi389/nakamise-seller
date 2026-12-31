@@ -113,6 +113,7 @@ func (h *Handler) GetPublicShop(ctx context.Context, req *connect.Request[seller
 	return connect.NewResponse(&sellerv1.GetPublicShopResponse{Shop: &sellerv1.PublicShop{
 		Id: s.ID, AcceptingOrders: s.Status == statusActive, Profile: full.GetProfile(), ShippingRule: full.GetShippingRule(),
 		ShippingSchedule: full.GetShippingSchedule(), ShipBy: shipBy(full.GetShippingSchedule(), time.Now()),
+		Design: full.GetDesign(),
 	}}), nil
 }
 
@@ -166,6 +167,22 @@ func (h *Handler) UpdateShopProfile(ctx context.Context, req *connect.Request[se
 		return nil, err
 	}
 	return connect.NewResponse(&sellerv1.UpdateShopProfileResponse{Shop: toProto(s)}), nil
+}
+
+func (h *Handler) SetShopDesign(ctx context.Context, req *connect.Request[sellerv1.SetShopDesignRequest]) (*connect.Response[sellerv1.SetShopDesignResponse], error) {
+	if err := authn.RequireSeller(ctx, req.Msg.GetShopId()); err != nil {
+		return nil, err
+	}
+	s, err := h.update(ctx, req.Msg.GetShopId(), "shop.set_design", func(s *store.Shop) error {
+		if err := requireOpen(s); err != nil {
+			return err
+		}
+		return setDesign(s, req.Msg.GetDesign())
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&sellerv1.SetShopDesignResponse{Shop: toProto(s)}), nil
 }
 
 func (h *Handler) SetShippingRule(ctx context.Context, req *connect.Request[sellerv1.SetShippingRuleRequest]) (*connect.Response[sellerv1.SetShippingRuleResponse], error) {
@@ -325,6 +342,7 @@ func (h *Handler) update(ctx context.Context, id, action string, change func(*st
 			Address: s.Address, Phone: s.Phone, Email: s.Email, InvoiceNumber: s.InvoiceNumber,
 			FlatFeeYen: s.FlatFeeYen, FreeThresholdYen: s.FreeThresholdYen, RegionalFees: s.RegionalFees,
 			LeadDays: s.LeadDays, ClosedWeekdays: s.ClosedWeekdays, ClosedPeriods: s.ClosedPeriods,
+			Design: s.Design,
 		})
 		if err != nil {
 			return err
@@ -422,7 +440,7 @@ func toProto(s store.Shop) *sellerv1.Shop {
 			Name: s.Name, Description: s.Description, LegalName: s.LegalName, Address: s.Address,
 			Phone: s.Phone, Email: s.Email, InvoiceRegistrationNumber: s.InvoiceNumber,
 		},
-		ShippingRule: ruleOf(s), ShippingSchedule: scheduleOf(s), CreatedAt: timestamppb.New(s.CreatedAt),
+		ShippingRule: ruleOf(s), ShippingSchedule: scheduleOf(s), Design: designOf(s), CreatedAt: timestamppb.New(s.CreatedAt),
 	}
 }
 

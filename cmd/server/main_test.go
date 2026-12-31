@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -261,6 +262,67 @@ func TestRegionalFeesAndSchedule(t *testing.T) {
 	if got.GetShipBy() == "" || len(got.GetShippingSchedule().GetClosedWeekdays()) != 2 || got.GetShippingSchedule().GetClosedPeriods()[0].GetLastDate() != "2027-01-03" ||
 		got.GetShippingRule().GetRegionalFees()[0].GetFeeYen() != 1500 {
 		t.Fatalf("got %v", got)
+	}
+}
+
+// 店舗のページの見た目は、持ち主だけが変えられ、お客さまに見せる情報に入る。
+func TestDesign(t *testing.T) {
+	e := start(t)
+	ctx, id := t.Context(), e.approved()
+	set := func(c sellerv1connect.SellerServiceClient, d *sellerv1.ShopDesign) error {
+		_, err := c.SetShopDesign(ctx, connect.NewRequest(&sellerv1.SetShopDesignRequest{ShopId: id, Design: d}))
+		return err
+	}
+	public := func() *sellerv1.ShopDesign {
+		t.Helper()
+		r, err := e.as(authn.Principal{Subject: "g", Kind: authn.KindGuest}).GetPublicShop(ctx, connect.NewRequest(&sellerv1.GetPublicShopRequest{ShopId: id}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Msg.GetShop().GetDesign()
+	}
+	if got := public(); !proto.Equal(got, &sellerv1.ShopDesign{}) {
+		t.Fatalf("決める前: got %v", got)
+	}
+
+	const product = "0197b3a0-0000-7000-8000-000000000001"
+	section := func(s *sellerv1.ShopSection) *sellerv1.ShopDesign {
+		return &sellerv1.ShopDesign{Sections: []*sellerv1.ShopSection{s}}
+	}
+	for what, d := range map[string]*sellerv1.ShopDesign{
+		"https でないロゴ": {LogoUrl: "http://example.com/a.png"},
+		"URLでない画像":    {CoverImageUrl: "javascript:alert(1)"},
+		"色でない値":       {Color: "red;background:url(x)"},
+		"長い言葉":        {Tagline: strings.Repeat("あ", 61)},
+		"長いお知らせ":      {Announcement: strings.Repeat("あ", 201)},
+		"知らない形":       {CoverLayout: 99},
+		"多い段":         {Sections: slices.Repeat([]*sellerv1.ShopSection{{Text: "文"}}, 9)},
+		"見出しだけの段":     section(&sellerv1.ShopSection{Heading: "見出し"}),
+		"商品でないID":     section(&sellerv1.ShopSection{ProductIds: []string{"x"}}),
+		"同じ商品":        section(&sellerv1.ShopSection{ProductIds: []string{product, product}}),
+	} {
+		wantCode(t, what, set(e.owner(id), d), connect.CodeInvalidArgument)
+	}
+	want := &sellerv1.ShopDesign{
+		LogoUrl: "https://example.com/logo.png", CoverImageUrl: "https://example.com/cover.jpg", Tagline: "毎日のうつわ", Color: "#2f4b6e",
+		CoverLayout: sellerv1.CoverLayout_COVER_LAYOUT_WIDE, HeadingFont: sellerv1.HeadingFont_HEADING_FONT_MINCHO,
+		ProductLayout: sellerv1.ProductLayout_PRODUCT_LAYOUT_LARGE, Announcement: "年始は5日から発送します。",
+		Sections: []*sellerv1.ShopSection{{Heading: "店主のおすすめ", ProductIds: []string{product}}, {Text: "窯の話"}},
+	}
+	wantCode(t, "運営による変更", set(e.reviewer(), want), connect.CodePermissionDenied)
+	wantCode(t, "他店舗による変更", set(e.owner("another"), want), connect.CodePermissionDenied)
+	if err := set(e.owner(id), want); err != nil {
+		t.Fatal(err)
+	}
+	// ほかの設定を変えても、見た目は残る。
+	if _, err := e.owner(id).UpdateShopProfile(ctx, connect.NewRequest(&sellerv1.UpdateShopProfileRequest{ShopId: id, Profile: profile()})); err != nil {
+		t.Fatal(err)
+	}
+	if got := public(); !proto.Equal(got, want) {
+		t.Fatalf("got %v", got)
+	}
+	if err := set(e.owner(id), nil); err != nil || !proto.Equal(public(), &sellerv1.ShopDesign{}) {
+		t.Fatalf("空に戻せません: %v", err)
 	}
 }
 
