@@ -110,6 +110,10 @@ func (h *Handler) GetPublicShop(ctx context.Context, req *connect.Request[seller
 		return nil, notFound()
 	}
 	full := toProto(s)
+	// 見た目は審査をせずに公開するので、休止させれば見えなくなるようにする。
+	if s.Status != statusActive {
+		full.Design = nil
+	}
 	return connect.NewResponse(&sellerv1.GetPublicShopResponse{Shop: &sellerv1.PublicShop{
 		Id: s.ID, AcceptingOrders: s.Status == statusActive, Profile: full.GetProfile(), ShippingRule: full.GetShippingRule(),
 		ShippingSchedule: full.GetShippingSchedule(), ShipBy: shipBy(full.GetShippingSchedule(), time.Now()),
