@@ -321,6 +321,23 @@ func TestDesign(t *testing.T) {
 	if got := public(); !proto.Equal(got, want) {
 		t.Fatalf("got %v", got)
 	}
+	// 休止中は見せない。直すことはでき、再開すると、直したものが見える。
+	if _, err := e.reviewer().SuspendShop(ctx, connect.NewRequest(&sellerv1.SuspendShopRequest{ShopId: id, Reason: "写真の確認"})); err != nil {
+		t.Fatal(err)
+	}
+	want.Tagline = "直した言葉"
+	if err := set(e.owner(id), want); err != nil {
+		t.Fatal(err)
+	}
+	if got := public(); got != nil {
+		t.Fatalf("休止中に見えます: %v", got)
+	}
+	if _, err := e.reviewer().ResumeShop(ctx, connect.NewRequest(&sellerv1.ResumeShopRequest{ShopId: id})); err != nil {
+		t.Fatal(err)
+	}
+	if got := public(); !proto.Equal(got, want) {
+		t.Fatalf("再開の後: got %v", got)
+	}
 	if err := set(e.owner(id), nil); err != nil || !proto.Equal(public(), &sellerv1.ShopDesign{}) {
 		t.Fatalf("空に戻せません: %v", err)
 	}
